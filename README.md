@@ -6,8 +6,8 @@ Analysis notebooks of MSc thesis on gut microbiota
 Full length 16S rRNA (V1-V9) Oxford Nanopore sequencing of stool samples from 30 healthy participants:
 
 **Group	Description	n**
-BC Control group physical education only: 	**12**
-BSL	Physical education + less than 1 year of Taekwondo: 	**9**
+BC Control group physical education only: 	**12** |
+BSL	Physical education + less than 1 year of Taekwondo: 	**9** |
 BSM	Physical education + more than 2 years of Taekwondo: 	**9**
 
 **Workflow**
