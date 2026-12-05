@@ -1,0 +1,160 @@
+SETUP AND USAGE: HPC, NANOASV, PRONAME, QIIME 2 AND PICRUST2
+============================================================
+
+
+1. scikit-bio environment
+=========================
+conda create -n microbiome-env -c conda-forge python=3.10 scikit-bio pandas
+conda activate microbiome-env
+
+2. HPC access
+=============
+# Install OpenVPN and connect (keep this terminal open)
+sudo apt install openvpn -y
+sudo openvpn --config /path/to/.ovpn
+
+# In a new terminal, log in (enter password when prompted)
+ssh <username>@<server-address>
+
+# Leave the cluster
+exit
+
+# Disconnect the VPN
+sudo pkill openvpn
+
+File transfer (run on your local computer, with the VPN connected)
+------------------------------------------------------------------
+# Upload
+scp -r /path/to/local_folder <username>@<server-address>:/home/<username>/
+
+# Download
+scp -r <username>@<server-address>:/home/<username>/<folder> /path/to/destination
+
+3. Docker on the cluster
+========================
+getent group docker                  # check that the group exists
+sudo usermod -aG docker <username>   # add user (needs sudo rights)
+newgrp docker                        # activate the group
+groups                               # verify
+docker run hello-world               # test Docker
+
+docker pull benn888/proname:v2.1.2-amd64
+docker images                        # list images
+docker rmi <image>:<tag>             # remove an image, if needed
+
+4. NanoASV
+==========
+Source: https://github.com/ImagoXV/NanoASV
+
+Install
+-------
+cd ${HOME}
+git clone https://github.com/ImagoXV/NanoASV.git
+bash ${HOME}/NanoASV/config/install.sh
+conda activate NanoASV
+
+Reference database
+------------------
+Use SILVA 138.2. See the NanoASV GitHub page for the download and formatting commands.
+
+Input files
+-----------
+Main working directory with one sub-folder per sample, named after the sample:
+  main_dir/barcode/.fastq.gz
+    metadata.csv
+Keep the database in a separate folder.
+
+Run
+---
+nanoasv -d /path/to/main_dir -o /path/to/output --metadata /path/to/main_dir/metadata.csv \
+  -db /path/to/database/<reference>.fasta.gz -q 15 -l 1300 -L 1600 -i 0.90
+
+Options: -q quality threshold, -l minimum length, -L maximum length,
+-i VSEARCH clustering identity.
+
+Note: on arm64 systems the Phyloseq step may fail; run that step separately in RStudio
+using the script from the NanoASV repository.
+
+5. PRONAME
+==========
+Source: https://github.com/benn888/PRONAME
+
+Start a container
+-----------------
+docker run -it --name proname_control -v /path/to/control_data:/data benn888/proname:v2.1.2-amd64
+docker run -it --name proname_treatment -v /path/to/treatment_data:/data benn888/proname:v2.1.2-amd64
+
+Import
+------
+proname_import --inputpath control --threads 24 --trimadapters yes --trimprimers yes \
+  --duplex no --sequencingkit SQK-LSK114 \
+  --fwdprimer AGAGTTTGATCMTGGCTCAG --revprimer CGGTTACCTTGTTACGACTT \
+  --plotformat png
+
+Filter
+------
+proname_filter --inputpath control --datatype simplex \
+  --filtminlen 1200 --filtmaxlen 1700 --filtminqual 15 --threads 24
+
+Refine and cluster
+------------------
+proname_refine --inputpath control --clusterid 0.90 --medakathreads 10 --clusterthreads 10 \
+  --medakamodel r1041_e82_400bps_sup_v5.2.0 \
+  --chimeradb /opt/db/Silva138_full16S/silva-138-99-seqs.fasta \
+  --qiime2import yes --clusteringmethod vsearch
+
+Taxonomy
+--------
+proname_taxonomy --qseqs rep_seqs.qza --qtable rep_table.qza \
+  --db /opt/db/Silva138_full16S/silva-138-99-seqs.fasta \
+  --reftax /opt/db/Silva138_full16S/silva-138-99-tax.tsv \
+  --metadata sample_metadata.tsv --assay assay1 --phyloseq yes
+
+6. QIIME 2 (2025.7)
+===================
+conda env create --name qiime2-amplicon-2025.7 \
+  --file https://raw.githubusercontent.com/qiime2/distributions/refs/heads/dev/2025.7/amplicon/released/qiime2-amplicon-ubuntu-latest-conda.yml
+conda activate qiime2-amplicon-2025.7
+conda install -c conda-forge jupyterlab ipykernel
+python -m ipykernel install --user --name qiime2-amplicon-2025.7 --display-name "Python (qiime2-2025.7)"
+
+Merge feature tables
+--------------------
+In a Jupyter cell, put ! before qiime.
+qiime feature-table merge \
+  --i-tables rep_table_BC.qza \
+  --i-tables rep_table.qza \
+  --o-merged-table merged_table.qza
+
+7. PICRUSt2
+===========
+Run in an environment where PICRUSt2 is installed.
+picrust2_pipeline.py -s ALL_ASV_id_only.fasta -i asv_table.biom -o picrust2_out -p 10 --stratified
+
+8. ggpicrust2
+=============
+System dependencies (terminal):
+sudo apt update
+sudo apt install libfontconfig1-dev libfreetype6-dev libharfbuzz-dev libfribidi-dev \
+  libpng-dev libtiff5-dev libjpeg-dev libxml2-dev pandoc
+Packages (R):
+if (!requireNamespace("BiocManager", quietly = TRUE))
+  install.packages("BiocManager")
+
+pkgs <- c("phyloseq", "ALDEx2", "SummarizedExperiment", "Biobase", "devtools",
+          "ComplexHeatmap", "BiocGenerics", "metagenomeSeq", "Maaslin2",
+          "edgeR", "lefser", "limma", "KEGGREST", "DESeq2")
+
+for (pkg in pkgs) {
+  if (!requireNamespace(pkg, quietly = TRUE))
+    BiocManager::install(pkg)
+}
+
+install.packages(c("systemfonts", "textshaping", "ragg", "pkgdown"))
+devtools::install_github("cafferychen777/ggpicrust2")
+
+9. Cleanup
+==========
+This permanently deletes files in the current folder. Preview first, then delete.
+find . -maxdepth 1 -type f -name 'cluster*_seq_count'           # preview
+find . -maxdepth 1 -type f -name 'cluster*_seq_count' -delete   # delete
